@@ -1,0 +1,42 @@
+stages:
+  - check
+  - build
+  - test
+  - deploy
+
+default:
+  image: node:20.19-alpine
+  cache:
+    key:
+      files:
+        - package-lock.json
+    paths:
+      - .npm/
+
+check:backend:
+  stage: check
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - find . -type f -name '*.js' -not -path './node_modules/*' -exec node --check {} +
+
+build:backend:
+  stage: build
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - npm pack --dry-run
+
+test:backend:
+  stage: test
+  before_script:
+    - npm ci --cache .npm --prefer-offline
+  script:
+    - npm test
+
+deploy:backend:
+  stage: deploy
+  script:
+    - echo "Deployment is intentionally disabled for the Lab 1 CI baseline."
+  when: manual
+  allow_failure: true
