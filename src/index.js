@@ -2,11 +2,13 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
+import { createServer } from 'node:http';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from './infrastructure/database/index.js';
 import { createHttpTelemetry, mountObservedRouter } from './infrastructure/observability/http.js';
-import { createTracer } from './infrastructure/observability/tracing.js';
+import { createTraceProvider } from './infrastructure/observability/tracing.js';
+import { registerShutdown } from './infrastructure/observability/shutdown.js';
 import productRouter from './interfaces/products/product.router.js';
 import storeRouter from './interfaces/stores/store.router.js';
 import userRouter from './interfaces/users/user.router.js';
@@ -26,7 +28,11 @@ const app = express();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
 const PORT = process.env.PORT || 3000;
 
-const telemetry = createHttpTelemetry(createTracer(process.env.OTEL_EXPORTER_OTLP_ENDPOINT));
+export const traceProvider = createTraceProvider(
+  process.env.OTEL_EXPORTER_OTLP_ENDPOINT,
+  process.env.OBSERVABILITY_TRACE_SAMPLE_RATE,
+);
+const telemetry = createHttpTelemetry(traceProvider?.getTracer('qatu-backend'));
 app.use(telemetry.observe);
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json());
@@ -66,6 +72,13 @@ app.use((err, _req, res, _next) => {
 
 export default app;
 
+function createMetricsServer() {
+  const metricsApp = express();
+  metricsApp.disable('x-powered-by');
+  metricsApp.get('/metrics', telemetry.metrics);
+  return createServer(metricsApp);
+}
+
 export function startMetricsServer(portSetting) {
   if (!portSetting) return undefined;
 
@@ -75,25 +88,29 @@ export function startMetricsServer(portSetting) {
     return undefined;
   }
 
-  const metricsApp = express();
-  metricsApp.disable('x-powered-by');
-  metricsApp.get('/metrics', telemetry.metrics);
-  const server = metricsApp.listen({ host: '0.0.0.0', port });
+  const server = createMetricsServer();
   server.on('error', () => console.error('Could not start the metrics listener'));
-  return server;
+  return server.listen({ host: '0.0.0.0', port });
 }
 
 if (process.env.NODE_ENV !== 'test') {
   (async () => {
     try {
       await connectDB({ sync: true });
-      app.listen(PORT, () => {
-        console.log(`API listening on http://localhost:${PORT}`);
-        startMetricsServer(process.env.OBSERVABILITY_METRICS_PORT);
-      });
     } catch {
-      console.error('API startup failed while connecting to the database');
       process.exit(1);
+      return;
     }
+
+    const apiServer = app.listen(PORT, (error) => {
+      if (error) {
+        console.error('Could not start the API listener');
+        process.exit(1);
+        return;
+      }
+      console.log(`API listening on http://localhost:${PORT}`);
+      const metricsServer = startMetricsServer(process.env.OBSERVABILITY_METRICS_PORT);
+      registerShutdown([apiServer, metricsServer], traceProvider);
+    });
   })();
 }

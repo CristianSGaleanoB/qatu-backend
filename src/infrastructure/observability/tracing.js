@@ -1,6 +1,6 @@
 import { OTLPTraceExporter } from '@opentelemetry/exporter-trace-otlp-http';
 import { resourceFromAttributes } from '@opentelemetry/resources';
-import { BatchSpanProcessor, TracerProvider } from '@opentelemetry/sdk-trace';
+import { BatchSpanProcessor, SamplingDecision, TracerProvider } from '@opentelemetry/sdk-trace';
 
 const serviceName = 'qatu-backend';
 
@@ -17,7 +17,24 @@ function tracesUrl(endpoint) {
   }
 }
 
-export function createTracer(endpoint) {
+function serverSampler(setting) {
+  let rate = setting?.trim() ? Number(setting) : 1;
+  if (!Number.isFinite(rate) || rate < 0 || rate > 1) {
+    console.warn('Trace sampling disabled: OBSERVABILITY_TRACE_SAMPLE_RATE must be between 0 and 1');
+    rate = 0;
+  }
+
+  return {
+    shouldSample() {
+      // Neither the caller's sampled flag nor a caller-chosen trace ID controls export.
+      const decision = Math.random() < rate ? SamplingDecision.RECORD_AND_SAMPLED : SamplingDecision.NOT_RECORD;
+      return { decision };
+    },
+    toString: () => `BackendRandomSampler{${rate}}`,
+  };
+}
+
+export function createTraceProvider(endpoint, sampleRate) {
   if (!endpoint) return undefined;
 
   const url = tracesUrl(endpoint);
@@ -27,9 +44,9 @@ export function createTracer(endpoint) {
   }
 
   const exporter = new OTLPTraceExporter({ url });
-  const provider = new TracerProvider({
+  return new TracerProvider({
     resource: resourceFromAttributes({ 'service.name': serviceName }),
+    sampler: serverSampler(sampleRate),
     spanProcessors: [new BatchSpanProcessor({ exporter })],
   });
-  return provider.getTracer(serviceName);
 }

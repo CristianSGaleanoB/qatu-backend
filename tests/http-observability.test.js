@@ -1,10 +1,11 @@
 import { jest } from '@jest/globals';
 import { once } from 'node:events';
-import { createServer } from 'node:http';
+import { createServer, get } from 'node:http';
+import { Server } from 'node:net';
 import express from 'express';
 import request from 'supertest';
 import { createHttpTelemetry } from '../src/infrastructure/observability/http.js';
-import { createTracer } from '../src/infrastructure/observability/tracing.js';
+import { createTraceProvider } from '../src/infrastructure/observability/tracing.js';
 
 jest.unstable_mockModule('../src/interfaces/middlewares/auth.middleware.js', () => ({
   authenticate: (_req, res) => res.sendStatus(401),
@@ -22,6 +23,7 @@ let receivedTraces;
 let log;
 let errorLog;
 let startMetricsServer;
+let traceProvider;
 
 beforeAll(async () => {
   receivedTraces = [];
@@ -37,11 +39,14 @@ beforeAll(async () => {
   });
   await new Promise((resolve) => collector.listen(0, '127.0.0.1', resolve));
   process.env.OTEL_EXPORTER_OTLP_ENDPOINT = `http://127.0.0.1:${collector.address().port}`;
-  ({ default: app, startMetricsServer } = await import('../src/index.js'));
+  process.env.OBSERVABILITY_TRACE_SAMPLE_RATE = '1';
+  ({ default: app, startMetricsServer, traceProvider } = await import('../src/index.js'));
 });
 
 afterAll(async () => {
   delete process.env.OTEL_EXPORTER_OTLP_ENDPOINT;
+  delete process.env.OBSERVABILITY_TRACE_SAMPLE_RATE;
+  await traceProvider?.shutdown();
   if (collector) await new Promise((resolve) => collector.close(resolve));
 });
 
@@ -55,19 +60,22 @@ afterEach(() => {
 });
 
 it('records route templates, counts, status codes and latency without scraping itself', async () => {
-  const portProbe = createServer();
-  portProbe.listen(0, '0.0.0.0');
-  await once(portProbe, 'listening');
-  const { port } = portProbe.address();
-  await new Promise((resolve) => portProbe.close(resolve));
-
-  const metricsServer = startMetricsServer(String(port));
+  const listen = Server.prototype.listen;
+  // Observe the production option, but let the OS assign the port atomically.
+  const listenSpy = jest.spyOn(Server.prototype, 'listen').mockImplementation(function (options) {
+    return listen.call(this, { ...options, port: 0 });
+  });
+  let metricsServer;
   try {
+    metricsServer = startMetricsServer('9464');
+    expect(listenSpy).toHaveBeenCalledWith({ host: '0.0.0.0', port: 9464 });
+    listenSpy.mockRestore();
     await once(metricsServer, 'listening');
-    expect(metricsServer.address()).toMatchObject({ address: '0.0.0.0', port });
+    expect(metricsServer.address()).toMatchObject({ address: '0.0.0.0' });
     await verifyMetrics(metricsServer);
   } finally {
-    await new Promise((resolve) => metricsServer.close(resolve));
+    listenSpy.mockRestore();
+    if (metricsServer) await new Promise((resolve) => metricsServer.close(resolve));
   }
 });
 
@@ -118,7 +126,7 @@ it('preserves API responses but never logs request or response content', async (
 
 it('keeps metrics and logs available without a trace export endpoint', async () => {
   const localApp = express();
-  const telemetry = createHttpTelemetry(createTracer(undefined));
+  const telemetry = createHttpTelemetry(createTraceProvider(undefined)?.getTracer('test'));
   localApp.get('/metrics', telemetry.metrics);
   localApp.use(telemetry.observe);
   localApp.get('/', (_req, res) => res.sendStatus(200));
@@ -130,27 +138,25 @@ it('keeps metrics and logs available without a trace export endpoint', async () 
   expect(JSON.parse(log.mock.calls[0][0])).not.toHaveProperty('trace_id');
 });
 
-it('exports a safe OTLP server span as a child of the incoming W3C trace', async () => {
+it('exports a safe OTLP child of an unsampled W3C parent when the server samples', async () => {
   await request(app)
     .get(`/api/products/${requestMarker}?token=${tokenMarker}`)
     .set('Authorization', `Bearer ${tokenMarker}`)
     .set('baggage', `user=${requestMarker}`)
     .set('tracestate', `vendor=${requestMarker}`)
-    .set('traceparent', traceparent)
+    .set('traceparent', `00-${traceId}-${parentSpanId}-00`)
     .expect(400);
 
+  await traceProvider.forceFlush({ timeoutMillis: 5000 });
   let span;
   let exportedResource;
-  for (let attempt = 0; attempt < 80 && !span; attempt += 1) {
-    await new Promise((resolve) => setTimeout(resolve, 100));
-    for (const { path, payload } of receivedTraces) {
-      expect(path).toBe('/v1/traces');
-      for (const { resource, scopeSpans } of payload.resourceSpans) {
-        const match = scopeSpans.flatMap(({ spans }) => spans).find((item) => item.traceId === traceId);
-        if (match) {
-          span = match;
-          exportedResource = resource;
-        }
+  for (const { path, payload } of receivedTraces) {
+    expect(path).toBe('/v1/traces');
+    for (const { resource, scopeSpans } of payload.resourceSpans) {
+      const match = scopeSpans.flatMap(({ spans }) => spans).find((item) => item.traceId === traceId);
+      if (match) {
+        span = match;
+        exportedResource = resource;
       }
     }
   }
@@ -166,4 +172,54 @@ it('exports a safe OTLP server span as a child of the incoming W3C trace', async
   expect(exportedResource.attributes).toContainEqual({ key: 'service.name', value: { stringValue: 'qatu-backend' } });
   expect(JSON.stringify(span)).not.toMatch(/private@example\.invalid|private-token-marker/);
   expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ trace_id: traceId, span_id: span.spanId });
+});
+
+it('does not export when the server sampling rate is zero even if the caller sets the sampled flag', async () => {
+  const provider = createTraceProvider(process.env.OTEL_EXPORTER_OTLP_ENDPOINT, '0');
+  const telemetry = createHttpTelemetry(provider.getTracer('test'));
+  const localApp = express();
+  localApp.use(telemetry.observe);
+  localApp.get('/', (_req, res) => res.sendStatus(200));
+  const before = receivedTraces.length;
+  try {
+    await request(localApp).get('/').set('traceparent', traceparent).expect(200);
+    await provider.forceFlush({ timeoutMillis: 5000 });
+    expect(receivedTraces).toHaveLength(before);
+    expect(JSON.parse(log.mock.calls[0][0])).toMatchObject({ trace_id: traceId });
+  } finally {
+    await provider.shutdown();
+  }
+});
+
+it('observes a disconnected client exactly once in request logs and metrics', async () => {
+  const localApp = express();
+  const telemetry = createHttpTelemetry();
+  localApp.get('/metrics', telemetry.metrics);
+  localApp.use(telemetry.observe);
+  let client;
+  let setClosed;
+  const closed = new Promise((resolve) => { setClosed = resolve; });
+  localApp.get('/slow/:id', (_req, res) => {
+    res.once('close', setClosed);
+    client.destroy();
+  });
+
+  const server = localApp.listen(0, '127.0.0.1');
+  try {
+    await once(server, 'listening');
+    client = get(`http://127.0.0.1:${server.address().port}/slow/private-id`);
+    client.on('error', () => {}); // Destroying the client intentionally raises a socket error.
+    await closed;
+
+    const metrics = await request(server).get('/metrics').expect(200);
+    const labels = 'method="GET",route="/slow/:id",status_code="aborted"';
+    expect(log.mock.calls.map(([line]) => JSON.parse(line))).toEqual([
+      expect.objectContaining({ method: 'GET', route: '/slow/:id', status_code: 'aborted' }),
+    ]);
+    expect(metrics.text).toContain(`http_requests_total{${labels}} 1`);
+    expect(metrics.text).toContain(`http_request_duration_seconds_count{${labels}} 1`);
+  } finally {
+    client?.destroy();
+    await new Promise((resolve) => server.close(resolve));
+  }
 });
