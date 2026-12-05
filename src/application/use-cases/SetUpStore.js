@@ -33,7 +33,6 @@ class SetUpStore {
       if (error.name === 'ConflictError') {
         throw error;
       }
-      console.error('Error in SetUpStore use case:', error);
       throw new Error('Failed to set up store.');
     }
   }

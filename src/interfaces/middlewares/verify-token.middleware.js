@@ -15,7 +15,6 @@ export const verifyToken = async (req, res, next) => {
     
     next();
   } catch (error) {
-    console.error('Error during token verification:', error);
     if (error.code === 'auth/id-token-expired') {
       return next(new AuthenticationError('Authentication token expired.'));
     }

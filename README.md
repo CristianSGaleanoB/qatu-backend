@@ -24,6 +24,12 @@ Use `npm test` to run the Jest/Supertest suite. `npm start` runs the API without
 
 The environment template defines `DB_USER`, `DB_PASSWORD`, `DB_NAME`, `DB_HOST`, `DB_PORT`, `DB_SCHEMA`, `PORT`, `NODE_ENV`, and `JWT_SECRET`. The service also accepts configuration such as `MQTT_BROKER_URL` and CORS-related values where applicable. No credential values belong in this repository.
 
+## Observability
+
+- **Metrics:** Set `OBSERVABILITY_METRICS_PORT=9464` to enable a separate listener for Prometheus on `0.0.0.0:9464/metrics`. The listener is off by default and `/metrics` is never served on the API port. Expose the metrics port only to the internal monitoring network; do not publish it through a NodePort, public ingress, or host port mapping. Make an API request before scraping to see `http_requests_total` and `http_request_duration_seconds`. Both use `method`, `route`, and `status_code` labels; routes are Express templates or `unmatched`, and a disconnect uses `aborted`. Scrapes are excluded.
+- **Traces:** Set `OTEL_EXPORTER_OTLP_ENDPOINT` to the collector's base HTTP(S) URL, such as `http://otel-collector.observability.svc.cluster.local:4318`. The backend sends OTLP/HTTP to `/v1/traces` with service name `qatu-backend`. Without an endpoint, trace export is off. An incoming W3C `traceparent` links the backend server span to its caller; baggage and tracestate are not collected.
+- **Logs:** Each request emits a JSON event with method, route template, status, and duration in milliseconds; spans add trace and span IDs. Request and response bodies, URLs, credentials, and arbitrary headers are excluded from HTTP telemetry.
+
 ## Migration scope
 
 Application code, SQL/scripts, tests, upload fixtures, Docker configuration, dependency lockfile, and safe credential examples were retained. Package metadata now points to this Capstone repository.

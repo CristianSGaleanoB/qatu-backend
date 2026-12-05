@@ -14,8 +14,6 @@ class MQTTService {
         // but since we are running node locally, localhost should work if ports are mapped.
         const brokerUrl = process.env.MQTT_BROKER_URL || 'mqtt://localhost:1883';
 
-        console.log(`Connecting to MQTT broker at ${brokerUrl}...`);
-
         this.client = mqtt.connect(brokerUrl, {
             clientId: `qatu_backend_${Date.now()}`,
             clean: true,
@@ -27,8 +25,8 @@ class MQTTService {
             this.isConnected = true;
         });
 
-        this.client.on('error', (error) => {
-            console.error('Backend MQTT connection error:', error);
+        this.client.on('error', () => {
+            console.error('Backend MQTT connection error');
             this.isConnected = false;
         });
 
@@ -48,13 +46,11 @@ class MQTTService {
             const payload = typeof message === 'string' ? message : JSON.stringify(message);
             this.client.publish(topic, payload, { qos: 0 }, (err) => {
                 if (err) {
-                    console.error(`Failed to publish to ${topic}:`, err);
-                } else {
-                    console.log(`Published to ${topic}`);
+                    console.error('Failed to publish MQTT message');
                 }
             });
-        } catch (error) {
-            console.error('Error publishing MQTT message:', error);
+        } catch {
+            console.error('Error publishing MQTT message');
         }
     }
 

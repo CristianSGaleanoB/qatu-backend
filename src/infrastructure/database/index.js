@@ -18,16 +18,6 @@ const env = {
 
 const useUrl = !!env.DATABASE_URL && /^postgres(ql)?:\/\//i.test(env.DATABASE_URL);
 
-console.log('[DB CONFIG]', {
-  via: useUrl ? 'DATABASE_URL' : 'CONFIG_OBJECT',
-  host: useUrl ? '(from DATABASE_URL)' : env.DB_HOST,
-  port: useUrl ? '(from DATABASE_URL)' : env.DB_PORT,
-  db: useUrl ? '(from DATABASE_URL)' : env.DB_NAME,
-  user: useUrl ? '(from DATABASE_URL)' : env.DB_USER,
-  ssl: env.DB_SSL || (useUrl ? 'require' : undefined),
-  schema: env.DB_SCHEMA, 
-});
-
 const commonOptions = {
   logging: false,
   dialect: env.DB_DIALECT,
@@ -83,7 +73,7 @@ export async function connectDB(opts = {}) {
       console.log(`Models synchronized (force=${!!force}, alter=${!!alter})`);
     }
   } catch (err) {
-    console.error('Unable to connect to the database:', err);
+    console.error('Unable to connect to the database');
     throw err;
   }
 }
@@ -93,7 +83,7 @@ export async function disconnectDB() {
     await sequelize.close();
     console.log('Database connection closed');
   } catch (err) {
-    console.error('Error closing the database connection:', err);
+    console.error('Error closing the database connection');
     throw err;
   }
 }

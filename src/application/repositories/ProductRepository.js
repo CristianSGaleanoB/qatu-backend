@@ -65,8 +65,8 @@ class ProductRepository {
           try {
             const filePath = path.join(process.cwd(), image.imageUrl);
             await fs.unlink(filePath);
-          } catch (fileError) {
-            console.error(`Failed to delete file ${image.imageUrl}:`, fileError.message);
+          } catch {
+            console.error('Failed to delete product image file');
           }
         }
 

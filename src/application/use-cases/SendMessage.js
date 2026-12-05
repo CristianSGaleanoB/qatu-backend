@@ -54,8 +54,8 @@ class SendMessage {
         message
       });
 
-    } catch (error) {
-      console.error('Failed to publish MQTT message:', error);
+    } catch {
+      console.error('Failed to publish MQTT message');
       // Don't fail the request if MQTT fails
     }
 

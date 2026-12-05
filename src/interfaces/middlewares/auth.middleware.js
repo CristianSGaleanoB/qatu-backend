@@ -49,7 +49,6 @@ export const authenticate = async (req, res, next) => {
     req.user = user;
     next();
   } catch (error) {
-    console.error('Error during authentication:', error);
     if (error.code === 'auth/id-token-expired') {
       return res.status(401).json({ message: 'Authentication token expired.' });
     }

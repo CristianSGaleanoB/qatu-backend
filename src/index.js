@@ -2,10 +2,11 @@ import 'dotenv/config';
 import express from 'express';
 import cors from 'cors';
 import helmet from 'helmet';
-import morgan from 'morgan';
 import path from 'path';
 import { fileURLToPath } from 'url';
 import { connectDB } from './infrastructure/database/index.js';
+import { createHttpTelemetry, mountObservedRouter } from './infrastructure/observability/http.js';
+import { createTracer } from './infrastructure/observability/tracing.js';
 import productRouter from './interfaces/products/product.router.js';
 import storeRouter from './interfaces/stores/store.router.js';
 import userRouter from './interfaces/users/user.router.js';
@@ -25,34 +26,24 @@ const app = express();
 const CORS_ORIGIN = process.env.CORS_ORIGIN || '*';
 const PORT = process.env.PORT || 3000;
 
+const telemetry = createHttpTelemetry(createTracer(process.env.OTEL_EXPORTER_OTLP_ENDPOINT));
+app.use(telemetry.observe);
 app.use(cors({ origin: CORS_ORIGIN }));
 app.use(express.json());
 app.use(deserializeJsonApi);
 
-app.use((req, res, next) => {
-  const originalJson = res.json;
-  res.json = function (data) {
-    console.log('--- API RESPONSE BODY ---');
-    console.log(JSON.stringify(data, null, 2));
-    console.log('-------------------------');
-    originalJson.apply(res, arguments);
-  };
-  next();
-});
-
 app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } }));
-app.use(morgan('dev'));
 app.use('/uploads', express.static(path.join(__dirname, '../uploads')));
 
-app.use('/api/products', productRouter);
-app.use('/api/categories', categoryRouter);
-app.use('/api/stores', storeRouter);
-app.use('/api/users', userRouter);
-app.use('/api/seller-requests', sellerRequestRouter);
-app.use('/api/admin/users', adminUserRouter);
-app.use('/api/conversations', conversationRouter);
-app.use('/api/conversations', messageRouter);
-app.use('/api/christmas', christmasRouter);
+mountObservedRouter(app, '/api/products', productRouter);
+mountObservedRouter(app, '/api/categories', categoryRouter);
+mountObservedRouter(app, '/api/stores', storeRouter);
+mountObservedRouter(app, '/api/users', userRouter);
+mountObservedRouter(app, '/api/seller-requests', sellerRequestRouter);
+mountObservedRouter(app, '/api/admin/users', adminUserRouter);
+mountObservedRouter(app, '/api/conversations', conversationRouter);
+mountObservedRouter(app, '/api/conversations', messageRouter);
+mountObservedRouter(app, '/api/christmas', christmasRouter);
 
 
 app.get('/', (_req, res) => {
@@ -60,7 +51,6 @@ app.get('/', (_req, res) => {
 });
 
 app.use((err, _req, res, _next) => {
-  console.error(err.stack);
   const statusCode = err.statusCode || 500;
   const errorResponse = {
     errors: [
@@ -76,15 +66,33 @@ app.use((err, _req, res, _next) => {
 
 export default app;
 
+export function startMetricsServer(portSetting) {
+  if (!portSetting) return undefined;
+
+  const port = Number(portSetting);
+  if (!/^\d+$/.test(portSetting) || !Number.isInteger(port) || port < 1 || port > 65535) {
+    console.warn('Metrics listener disabled: OBSERVABILITY_METRICS_PORT must be a port from 1 to 65535');
+    return undefined;
+  }
+
+  const metricsApp = express();
+  metricsApp.disable('x-powered-by');
+  metricsApp.get('/metrics', telemetry.metrics);
+  const server = metricsApp.listen({ host: '0.0.0.0', port });
+  server.on('error', () => console.error('Could not start the metrics listener'));
+  return server;
+}
+
 if (process.env.NODE_ENV !== 'test') {
   (async () => {
     try {
       await connectDB({ sync: true });
       app.listen(PORT, () => {
         console.log(`API listening on http://localhost:${PORT}`);
+        startMetricsServer(process.env.OBSERVABILITY_METRICS_PORT);
       });
-    } catch (error) {
-      console.error('Failed to connect to the database:', error);
+    } catch {
+      console.error('API startup failed while connecting to the database');
       process.exit(1);
     }
   })();

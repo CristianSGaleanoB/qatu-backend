@@ -100,10 +100,6 @@ class ProductController {
 
   async update(req, res, next) {
     try {
-      console.log('=== UPDATE PRODUCT REQUEST ===');
-      console.log('Body:', req.body);
-      console.log('Files:', req.files);
-
       const sellerId = req.user?.id || req.headers['x-dev-seller-id'];
       const { id: productId } = req.params;
 
@@ -116,17 +112,12 @@ class ProductController {
       // Parse imagesToDelete if it exists
       let imagesToDelete = [];
       if (req.body.imagesToDelete) {
-        console.log('imagesToDelete raw:', req.body.imagesToDelete);
         try {
           imagesToDelete = JSON.parse(req.body.imagesToDelete);
-          console.log('imagesToDelete parsed:', imagesToDelete);
-        } catch (error) {
-          console.error('Failed to parse imagesToDelete:', error);
+        } catch {
           throw new ValidationError('Invalid imagesToDelete format. Must be valid JSON array.');
         }
       }
-
-      console.log('Calling UpdateProduct with:', { productId, sellerId, imageUrls, imagesToDelete });
 
       const updatedProduct = await UpdateProduct.execute({
         productId,
@@ -138,7 +129,6 @@ class ProductController {
 
       res.status(200).json(ProductSerializer.serialize(updatedProduct));
     } catch (err) {
-      console.error('Error in update controller:', err);
       next(err);
     }
   }
