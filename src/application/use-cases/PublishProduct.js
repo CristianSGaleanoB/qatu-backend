@@ -40,8 +40,7 @@ class PublishProduct {
     try {
       const newProduct = await this.productRepository.create(productToCreate, imageUrls);
       return newProduct;
-    } catch (error) {
-      console.error('Error in PublishProduct use case:', error);
+    } catch {
       throw new Error('Failed to publish product.');
     }
   }

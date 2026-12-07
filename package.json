@@ -21,6 +21,11 @@
   },
   "homepage": "https://gitlab.com/jala-university1/cohort-3/ES.CSSA-366.GA.T2.26.M3/SB/falco/backend#readme",
   "dependencies": {
+    "@opentelemetry/api": "1.9.0",
+    "@opentelemetry/core": "2.11.0",
+    "@opentelemetry/exporter-trace-otlp-http": "0.222.0",
+    "@opentelemetry/resources": "2.11.0",
+    "@opentelemetry/sdk-trace": "2.11.0",
     "bcryptjs": "^3.0.2",
     "cors": "^2.8.5",
     "dotenv": "^17.2.3",
@@ -30,10 +35,10 @@
     "joi": "^18.0.1",
     "jsonapi-serializer": "^3.6.9",
     "jsonwebtoken": "^9.0.2",
-    "morgan": "^1.10.1",
     "mqtt": "^5.14.1",
     "multer": "^2.0.2",
     "pg": "^8.16.3",
+    "prom-client": "15.1.3",
     "sequelize": "^6.37.7"
   },
   "devDependencies": {
