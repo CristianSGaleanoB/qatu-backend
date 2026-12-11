@@ -123,6 +123,26 @@ describe('CreatePurchase use case', () => {
     );
   });
 
+  it('rejects a total above what the purchases table can store with a ValidationError and creates nothing', async () => {
+    mockProductRepo.findById.mockResolvedValue(activeProduct({ price: '100000000.00' }));
+
+    await expect(
+      CreatePurchase.execute({ buyerId: BUYER_ID, productId: PRODUCT_ID, quantity: 100 })
+    ).rejects.toBeInstanceOf(ValidationError);
+    expect(mockPurchaseRepo.createWithStockDecrement).not.toHaveBeenCalled();
+  });
+
+  it('accepts the largest total the purchases table can store', async () => {
+    mockProductRepo.findById.mockResolvedValue(activeProduct({ price: '9999999999.99' }));
+    mockPurchaseRepo.createWithStockDecrement.mockResolvedValue(storedPurchase());
+
+    await CreatePurchase.execute({ buyerId: BUYER_ID, productId: PRODUCT_ID, quantity: 1 });
+
+    expect(mockPurchaseRepo.createWithStockDecrement).toHaveBeenCalledWith(
+      expect.objectContaining({ unitPrice: '9999999999.99', totalAmount: '9999999999.99' })
+    );
+  });
+
   it('rejects a buyer purchasing from their own store with a ValidationError and creates nothing', async () => {
     mockProductRepo.findById.mockResolvedValue(activeProduct());
 

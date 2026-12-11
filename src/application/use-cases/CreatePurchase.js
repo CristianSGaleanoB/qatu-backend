@@ -7,6 +7,8 @@ import {
 } from '../../domain/errors/httpErrors.js';
 
 const MAX_QUANTITY = 100;
+// purchases.total_amount is DECIMAL(12,2): at most 9,999,999,999.99.
+const MAX_TOTAL_CENTS = 999_999_999_999;
 
 // DECIMAL values arrive as strings such as "19.90"; integer cents avoid float drift.
 function toCents(decimal) {
@@ -43,6 +45,10 @@ class CreatePurchase {
     }
 
     const unitCents = toCents(product.price);
+    if (unitCents * quantity > MAX_TOTAL_CENTS) {
+      throw new ValidationError('The purchase total exceeds the supported amount.');
+    }
+
     const purchase = await PurchaseRepository.createWithStockDecrement({
       buyerId,
       sellerId,
