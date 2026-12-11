@@ -3,7 +3,7 @@ import db from '../../domain/models/index.js';
 import fs from 'fs/promises';
 import path from 'path';
 
-const { Product, ProductImage, Store, Category } = db;
+const { Product, ProductImage, Store, Category, sequelize } = db;
 
 const SORT_WHITELIST = new Set([
   'price:asc', 'price:desc',
@@ -111,6 +111,32 @@ class ProductRepository {
       await product.save();
     }
     return product;
+  }
+
+  /**
+   * Takes `quantity` units of an active product with a single conditional
+   * UPDATE, so no read-then-write race can oversell. The stock never goes
+   * below zero. Returns false when no row matched (missing, not active or
+   * not enough stock).
+   */
+  async decrementStock(productId, quantity, { transaction } = {}) {
+    const units = Number(quantity);
+    if (!Number.isInteger(units) || units < 1) {
+      throw new Error('Quantity must be a positive integer.');
+    }
+
+    const [affectedRows] = await Product.update(
+      {
+        stock: sequelize.literal(`"stock" - ${units}`),
+        totalSales: sequelize.literal(`"total_sales" + ${units}`),
+      },
+      {
+        where: { id: productId, status: 'active', stock: { [Op.gte]: units } },
+        transaction,
+      }
+    );
+
+    return affectedRows === 1;
   }
 
   async listBySeller(

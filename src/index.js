@@ -19,6 +19,7 @@ import { deserializeJsonApi } from './interfaces/middlewares/jsonapi.middleware.
 import conversationRouter from './interfaces/conversations/conversation.router.js';
 import messageRouter from './interfaces/messages/message.router.js';
 import christmasRouter from './interfaces/christmas/christmas.router.js';
+import purchaseRouter from './interfaces/purchases/purchase.router.js';
 
 const __filename = fileURLToPath(import.meta.url);
 const __dirname = path.dirname(__filename);
@@ -50,6 +51,7 @@ mountObservedRouter(app, '/api/admin/users', adminUserRouter);
 mountObservedRouter(app, '/api/conversations', conversationRouter);
 mountObservedRouter(app, '/api/conversations', messageRouter);
 mountObservedRouter(app, '/api/christmas', christmasRouter);
+mountObservedRouter(app, '/api/purchases', purchaseRouter);
 
 
 app.get('/', (_req, res) => {
