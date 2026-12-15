@@ -9,6 +9,7 @@ import AuditLog from './AuditLog.js';
 import Conversation from './Conversation.js';
 import Message from './Message.js';
 import ProductRating from './ProductRating.js';
+import Purchase from './Purchase.js';
 
 const models = {
   User,
@@ -21,6 +22,7 @@ const models = {
   Conversation,
   Message,
   ProductRating,
+  Purchase,
 };
 
 /**
